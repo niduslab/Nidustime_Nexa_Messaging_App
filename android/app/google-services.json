@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1040623671347",
+    "project_id": "nexa-3f21c",
+    "storage_bucket": "nexa-3f21c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1040623671347:android:09b799789158870dde2b46",
+        "android_client_info": {
+          "package_name": "com.niduslab.nexa"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC6u6Gvm-OZyIUOKqT1COkAdVy77bSbLfk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
