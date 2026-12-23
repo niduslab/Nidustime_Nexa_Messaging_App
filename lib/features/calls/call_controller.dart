@@ -10,6 +10,7 @@ import '../../core/api/json.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/notify/push_background.dart';
 import '../../core/realtime/reverb_client.dart';
+import '../../core/safety/blocked_users.dart';
 import 'call_peer.dart';
 import 'call_sounds.dart';
 
@@ -72,7 +73,7 @@ class CallState {
 /// TODO(push): when Firebase is configured, route FCM data messages of
 /// type `call` / `call_ended` to [handlePush].
 class CallController extends StateNotifier<CallState> {
-  CallController(this.ref, {CallPeerFactory? peerFactory, bool listen = true, this.micCheck, int? me}) : super(const CallState()) {
+  CallController(this.ref, {CallPeerFactory? peerFactory, bool listen = true, this.micCheck, int? me, this.isBlocked, this.blockedReady}) : super(const CallState()) {
     _factory = peerFactory ?? WebRtcPeer.new;
     if (me != null) _me = me;
     if (listen) {
@@ -85,6 +86,10 @@ class CallController extends StateNotifier<CallState> {
 
   final Ref ref;
   late final CallPeerFactory _factory;
+
+  /// Whether a caller is blocked on this device, and when that list is loaded.
+  final bool Function(int callerId)? isBlocked;
+  final Future<void> Function()? blockedReady;
 
   /// Overridable microphone permission check (tests).
   final Future<bool> Function()? micCheck;
@@ -193,7 +198,14 @@ class CallController extends StateNotifier<CallState> {
   void onEvent(String event, Map<String, dynamic> d) {
     switch (event) {
       case 'call.incoming':
-        _onIncoming(CallInfo.from(d));
+        final call = CallInfo.from(d);
+        final ready = blockedReady;
+        if (ready == null) {
+          _onIncoming(call);
+        } else {
+          // The blocked list must be loaded before anything rings.
+          ready().then((_) => mounted ? _onIncoming(call) : null, onError: (_) => mounted ? _onIncoming(call) : null);
+        }
       case 'call.accepted':
         if (_mine(d)) _enqueue(() => _onAccepted(CallInfo.from(d)));
       case 'call.ended':
@@ -218,6 +230,11 @@ class CallController extends StateNotifier<CallState> {
   void _onIncoming(CallInfo call) {
     if (call.calleeId != _me || call.status != 'ringing') return;
     if (state.active) return; // one call at a time; server answers busy itself
+    if (isBlocked?.call(call.callerId) == true) {
+      // A blocked person never rings or shows: turn the call away quietly.
+      unawaited(_post('$_base/${call.id}/decline'));
+      return;
+    }
     _reset();
     state = CallState(phase: CallPhase.incoming, call: call, peerName: call.callerName);
     _armRing(call);
@@ -408,6 +425,7 @@ class CallController extends StateNotifier<CallState> {
   Future<void> recover() async {
     if (state.active) return;
     try {
+      await blockedReady?.call();
       final res = unwrap(await _api.get('$_base/active'));
       if (res is! Map || state.active) return;
       final call = CallInfo.from(asMap(res));
@@ -555,4 +573,8 @@ class CallController extends StateNotifier<CallState> {
   }
 }
 
-final callProvider = StateNotifierProvider<CallController, CallState>((ref) => CallController(ref));
+final callProvider = StateNotifierProvider<CallController, CallState>((ref) => CallController(
+      ref,
+      isBlocked: (id) => ref.read(blockedProvider).has(id),
+      blockedReady: () => ref.read(blockedProvider.notifier).ready,
+    ));

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/auth_state.dart';
+import '../../../core/safety/blocked_users.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/kit.dart';
 import '../../inbox/inbox_controller.dart';
@@ -47,6 +48,8 @@ class _ForwardPickerState extends ConsumerState<_ForwardPicker> {
 
   bool _postable(InboxItem i) {
     if (i.ref.kind != widget.kind || i.isNexa) return false;
+    // A blocked person's DM cannot be messaged.
+    if (!i.isGroup && i.ref.kind == ConvKind.dm && ref.read(blockedProvider).has(i.otherUserId)) return false;
     // Read-only channels accept posts from admins only.
     if (i.ref.kind == ConvKind.channel && i.raw['is_read_only'] == true) {
       final role = '${(i.raw['my_settings'] as Map?)?['role'] ?? ''}';

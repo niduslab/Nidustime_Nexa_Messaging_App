@@ -9,6 +9,7 @@ import '../../core/auth/auth_state.dart';
 import '../../core/cache/cache_store.dart';
 import '../../core/realtime/reverb_client.dart';
 import '../../core/notify/in_app_notice.dart';
+import '../../core/safety/blocked_users.dart';
 import '../chat/models.dart';
 import '../chat/widgets/pinned.dart' show messagePreview;
 
@@ -227,15 +228,18 @@ class InboxController extends StateNotifier<InboxState> with WidgetsBindingObser
     item.activityAt = DateTime.now();
     final fromMe = item.lastMessage?.user.id == _me;
     final open = ref.read(activeConvProvider) == r;
-    if (!fromMe && !open) item.unread++;
+    final last = item.lastMessage;
+    // Messages from a blocked person do not count as unread and raise no notice.
+    final blockedSender = last != null && !last.isBot && ref.read(blockedProvider).has(last.user.id);
+    if (!fromMe && !open && !blockedSender) item.unread++;
 
     final list = [...state.items]..removeAt(idx);
     // Pinned chats stay on top; the bumped chat goes right below them.
     final firstUnpinned = list.indexWhere((i) => !i.pinned);
     list.insert(item.pinned ? 0 : (firstUnpinned < 0 ? list.length : firstUnpinned), item);
-    state = state.copyWith(items: list, totalUnread: !fromMe && !open ? state.totalUnread + 1 : state.totalUnread);
+    state = state.copyWith(items: list, totalUnread: !fromMe && !open && !blockedSender ? state.totalUnread + 1 : state.totalUnread);
 
-    if (!fromMe && !open && !item.muted && item.lastMessage != null) _notify(item, item.lastMessage!);
+    if (!fromMe && !open && !blockedSender && !item.muted && item.lastMessage != null) _notify(item, item.lastMessage!);
   }
 
   /// In-app banner for a chat that is not on screen (if enabled).

@@ -9,6 +9,10 @@ import 'package:go_router/go_router.dart';
 import '../../core/api/json.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/realtime/reverb_client.dart';
+import '../../core/safety/ai_consent.dart';
+import '../../core/safety/block_actions.dart';
+import '../../core/safety/blocked_users.dart';
+import '../../core/safety/report.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/chat_theme.dart';
 import '../../core/ui/kit.dart';
@@ -137,6 +141,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       canForward: !m.isLocal && info?.isNexa != true,
       canMessagePrivately: widget.conv.kind == ConvKind.channel || info?.isGroup == true,
       canSelect: !_inThread,
+      canReport: true,
     );
     if (!mounted) return;
     if (emoji != null) {
@@ -176,6 +181,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         await _messagePrivately(m.user);
       case MessageAction.select:
         setState(() => _selected.add(m.id));
+      case MessageAction.report:
+        await showReportFlow(context, ref, reported: m.user, message: m, conv: widget.conv);
+      case MessageAction.block:
+        await confirmBlock(context, ref, m.user);
       case MessageAction.deleteForMe:
         ctl.deleteForMe(m);
       case MessageAction.deleteForEveryone:
@@ -234,11 +243,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
-  void _send(String text) {
+  /// Nothing reaches the assistant before the user allows it. False when the
+  /// person said "Not now" or the chat could not be identified.
+  Future<bool> _clearToSend(String text) async {
+    final target = await _ctl.targetsAssistant(text, replyTo: _replyTo);
+    if (!mounted) return false;
+    if (target == null) {
+      _toast('Could not check this chat. Try again in a moment.');
+      return false;
+    }
+    return !target || await ensureAiConsent(context, ref);
+  }
+
+  Future<void> _send(String text) async {
     final ctl = ref.read(_prov.notifier);
     if (_editing != null) {
       ctl.edit(_editing!, text.trim());
     } else {
+      if (!await _clearToSend(text)) {
+        _input.currentState?.restoreText(text);
+        return;
+      }
       ctl.send(text, replyTo: _replyTo);
     }
     setState(() {
@@ -248,7 +273,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (_scroll.hasClients && _scroll.offset > 0) _jumpToBottom();
   }
 
-  /// Directory lookup behind Timu's "@" picker (same endpoint as the web).
+  /// Directory lookup behind Timo's "@" picker (same endpoint as the web).
   Future<List<AssistantPerson>> _searchPeople(String q) async {
     final res = unwrap(await ref.read(apiProvider).post('employees/search', body: {'query': q, 'tenant_id': ref.read(sessionProvider).tenantId}));
     return [
@@ -422,7 +447,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  bool _peerBlocked(ConvInfo? i) =>
+      i != null && !i.isGroup && !i.isChannel && !i.isNexa && widget.conv.kind == ConvKind.dm && ref.read(blockedProvider).has(i.otherUserId);
+
   Future<void> _decide(NexaDraft d, bool confirm) async {
+    if (confirm && !await ensureAiConsent(context, ref)) return;
     _toast(await _ctl.decideDraft(d, confirm: confirm));
   }
 
@@ -477,8 +506,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (choice == AttachChoice.poll) return _createPoll();
     final files = await pickMedia(choice, onError: _toast);
     if (files.isEmpty || !mounted) return;
-    final caption = await showMediaPreview(context, files, accent: accent);
-    if (caption == null) return;
+    var caption = await showMediaPreview(context, files, accent: accent);
+    // Refused (Not now): the files stay, the preview opens again.
+    while (caption != null && !await _clearToSend(caption)) {
+      if (!mounted) return;
+      caption = await showMediaPreview(context, files, accent: accent);
+    }
+    if (caption == null || !mounted) return;
     _ctl.sendMedia(files, caption: caption, replyTo: _replyTo);
     _afterSend();
   }
@@ -529,6 +563,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final appearance = ref.watch(chatThemeProvider).forChat(widget.conv.key);
     final theme = resolveChatTheme(appearance, brightness);
     final connected = ref.watch(connectionProvider).valueOrNull ?? true;
+    ref.watch(blockedProvider);
 
     // Count arrivals while scrolled up, for the jump button badge.
     if (state.messages.length > _lastCount && _lastCount != 0 && _showJump) {
@@ -598,7 +633,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           nexa: state.nexaStatus != null,
         ),
       if (state.drafts.isNotEmpty && !_inThread) _DraftsCard(drafts: state.drafts, onDecide: _decide),
-      if (info != null && !info.canPost)
+      if (_peerBlocked(info))
+        _BlockedComposer(
+          name: info!.title,
+          onUnblock: () => confirmUnblock(context, ref, info.otherUserId!, info.title),
+        )
+      else if (info != null && !info.canPost)
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(16),
@@ -642,7 +682,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           mentionables: info?.members ?? const [],
           // Nexa answers @nexa in groups and channels; its own chat needs no mention.
           mentionNexa: info != null && !info.isNexa && (info.isGroup || info.isChannel),
-          // Timu's own chat: "/" commands + "@" employee picker, shaped by what the backend lets this person do.
+          // Timo's own chat: "/" commands + "@" employee picker, shaped by what the backend lets this person do.
           commands: info?.isNexa == true && nexaCaps != null
               ? (q) => commandsFor(tools: nexaCaps.tools, scope: nexaCaps.scope, query: q)
               : null,
@@ -696,6 +736,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       // Channels are flat rows on the page background; DMs get the wallpaper.
       body: isChannel ? body : ChatWallpaper(theme: theme, child: body),
     ));
+  }
+}
+
+/// Replaces the composer in a DM with a blocked user.
+class _BlockedComposer extends StatelessWidget {
+  const _BlockedComposer({required this.name, required this.onUnblock});
+  final String name;
+  final VoidCallback onUnblock;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      color: c.surface,
+      child: SafeArea(
+        top: false,
+        child: Row(children: [
+          Expanded(child: Text('You blocked $name. Unblock to send messages.', style: TextStyle(color: c.text2))),
+          TextButton(onPressed: onUnblock, child: const Text('Unblock')),
+        ]),
+      ),
+    );
   }
 }
 
@@ -801,7 +865,7 @@ class _ChatAppBar extends ConsumerWidget implements PreferredSizeWidget {
         if (i?.isNexa == true && onAsk != null) NexaAlertsButton(onAsk: onAsk!),
         if (i?.isNexa == true && onNewTopic != null)
           IconButton(tooltip: 'New conversation', icon: const Icon(Icons.add_comment_outlined), onPressed: onNewTopic),
-        if (i != null && conv.kind == ConvKind.dm && !i.isNexa && !i.isGroup && !i.isChannel && i.otherUserId != null)
+        if (i != null && conv.kind == ConvKind.dm && !i.isNexa && !i.isGroup && !i.isChannel && i.otherUserId != null && !ref.watch(blockedProvider).has(i.otherUserId))
           IconButton(
             tooltip: 'Voice call',
             icon: const Icon(Icons.call_outlined),

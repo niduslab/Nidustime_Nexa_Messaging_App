@@ -5,10 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
-/// Moods Timu can show (same set as the landing page).
+/// Moods Timo can show (same set as the landing page).
 enum TimuEmotion { neutral, happy, love, laugh, surprised, sad, angry, thinking, sleepy, wink, hi, thumbs, confused }
 
-/// Timu, the blue HR-bot owl, cropped to head and shoulders. Same layered
+/// Timo, the blue HR-bot owl, cropped to head and shoulders. Same layered
 /// artwork and behaviour as the web `TimuCharacter`: he breathes, blinks,
 /// glances around, cocks his head like a parrot, shows moods (face only here;
 /// no floating symbols), waves hello, and now and then gives a thumbs-up.

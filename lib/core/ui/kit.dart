@@ -96,7 +96,7 @@ class Avatar extends StatelessWidget {
           ),
           child: Padding(
             padding: EdgeInsets.all(size * 0.1),
-            // The in-app assistant is Timu (the HR bot); Nexa is the app itself.
+            // The in-app assistant is Timo (the HR bot); Nexa is the app itself.
             child: ClipOval(child: TimuMascot(animate: animate, cycle: animate, emotion: emotion)),
           ),
         );

@@ -34,7 +34,7 @@ void main() {
   });
 
   group('mentions', () {
-    testWidgets('typing @ offers people and Nexa, picking inserts the mention', (t) async {
+    testWidgets('typing @ offers people and Timo, picking inserts the mention', (t) async {
       final key = GlobalKey<InputBarState>();
       String? sent;
       await t.pumpWidget(_app(Align(
@@ -51,7 +51,7 @@ void main() {
       await t.pump();
       expect(find.text('Rahim Khan'), findsOneWidget);
       expect(find.text('Sumi'), findsNothing);
-      expect(find.text('Nexa'), findsNothing);
+      expect(find.text('Timo'), findsNothing);
 
       await t.tap(find.text('Rahim Khan'));
       await t.pump();
@@ -59,7 +59,7 @@ void main() {
 
       await t.enterText(find.byType(TextField), '@ne');
       await t.pump();
-      await t.tap(find.text('Nexa'));
+      await t.tap(find.text('Timo'));
       await t.pump();
       expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '@nexa ');
       expect(sent, isNull);
@@ -105,7 +105,7 @@ void main() {
         onReact: (_) {},
         myId: 9,
       )));
-      expect(find.text('Nexa · limit reached'), findsOneWidget);
+      expect(find.text('Timo · limit reached'), findsOneWidget);
     });
   });
 }

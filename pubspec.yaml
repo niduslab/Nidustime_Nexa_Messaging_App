@@ -1,7 +1,7 @@
 name: nidustime_nexa_msg_app
 description: "Nexa Messenger - NidusTime team chat with the Nexa assistant."
 publish_to: 'none'
-version: 0.1.0+2
+version: 0.1.0+5
 
 environment:
   sdk: ^3.11.5

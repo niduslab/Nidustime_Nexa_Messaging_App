@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/auth/auth_state.dart';
+import '../core/safety/block_actions.dart';
+import '../core/safety/terms.dart';
 import '../core/theme/app_colors.dart';
 import '../core/ui/timu_mascot.dart';
 import '../features/auth/login_screen.dart';
@@ -24,6 +26,7 @@ import '../features/search/search_screen.dart';
 class _AuthRefresh extends ChangeNotifier {
   _AuthRefresh(Ref ref) {
     ref.listen(authProvider, (_, _) => notifyListeners());
+    ref.listen(termsProvider, (_, _) => notifyListeners());
   }
 }
 
@@ -44,10 +47,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       // nexa://sso lands here as '/'; SsoLinkHost handles it, never keep its code as a pending route.
       if (at == '/' || state.uri.host == 'sso') return '/chats';
       final gate = at == '/splash' || at == '/login';
-      if (!gate && at != '/chats') pending ??= state.uri.toString();
+      if (!gate && at != '/chats' && at != '/terms') pending ??= state.uri.toString();
       if (auth.loading) return at == '/splash' ? null : '/splash';
       if (auth.session == null) return at == '/login' ? null : '/login';
-      if (gate) {
+      // Community rules come before anything else, whichever link opened the app.
+      final terms = ref.read(termsProvider);
+      if (!terms.loaded) return at == '/splash' ? null : '/splash';
+      if (!terms.accepted) return at == '/terms' ? null : '/terms';
+      if (gate || at == '/terms') {
         final next = pending ?? '/chats';
         pending = null;
         return next;
@@ -58,6 +65,8 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: '/splash', builder: (_, _) => const _Splash()),
       GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
+      GoRoute(path: '/terms', builder: (_, _) => const TermsScreen()),
+      GoRoute(path: '/blocked', builder: (_, _) => const BlockedUsersScreen()),
       StatefulShellRoute.indexedStack(
         builder: (_, _, shell) => _Shell(shell: shell),
         branches: [

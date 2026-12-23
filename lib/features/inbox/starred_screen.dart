@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api/json.dart';
 import '../../core/auth/auth_state.dart';
+import '../../core/safety/blocked_users.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/ui/kit.dart';
 
@@ -22,7 +23,10 @@ class StarredScreen extends ConsumerWidget {
       body: ref.watch(starredProvider).when(
             loading: () => ListView(children: List.generate(6, (_) => const SkeletonTile())),
             error: (e, _) => EmptyState(icon: Icons.wifi_off_rounded, title: 'Could not load', message: '$e'),
-            data: (items) => items.isEmpty
+            data: (all) {
+              final blocked = ref.watch(blockedProvider);
+              final items = all.where((it) => !blocked.has(asInt(asMap(asMap(it['message'])['user'])['id']))).toList();
+              return items.isEmpty
                 ? const EmptyState(icon: Icons.star_outline_rounded, title: 'No starred messages', message: 'Long-press a message and tap Star to keep it here.')
                 : ListView.separated(
                     itemCount: items.length,
@@ -48,7 +52,8 @@ class StarredScreen extends ConsumerWidget {
                         onTap: () => context.push('/chat/${isDm ? 'dm' : 'channel'}/$convId?msg=${m['id']}'),
                       );
                     },
-                  ),
+                  );
+            },
           ),
     );
   }

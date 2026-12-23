@@ -5,6 +5,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/chat_theme.dart';
 import '../../../core/ui/kit.dart';
+import '../../../core/safety/blocked_users.dart' show kBlockedQuotePlaceholder;
 import '../models.dart';
 import 'media.dart';
 import 'poll.dart';
@@ -129,7 +130,7 @@ class _MessageBubbleState extends State<MessageBubble> {
               Text('Forwarded', style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: meta)),
             ]),
           ),
-        if (m.parentPreview != null) _Quote(author: m.parentAuthor ?? '', text: m.parentPreview!, mine: mine && !isNexa, theme: t),
+        if (m.parentPreview != null) _Quote(author: m.quoteHidden ? '' : m.parentAuthor ?? '', text: m.quoteHidden ? kBlockedQuotePlaceholder : m.parentPreview!, mine: mine && !isNexa, theme: t),
         if (m.poll != null)
           PollCard(poll: m.poll!, fg: fg, meta: meta, accent: accent, onVote: widget.onVote ?? (_) {}, onClose: widget.onClosePoll),
         if (m.attachments.isNotEmpty || m.uploads.isNotEmpty) MessageMedia(message: m, fg: fg, meta: meta, accent: accent, onRetry: widget.onRetry),
@@ -433,7 +434,7 @@ class ChannelRow extends StatelessWidget {
               if (m.parentPreview != null && m.parentId != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 2, bottom: 2),
-                  child: Text('↩ ${m.parentAuthor}: ${m.parentPreview}', style: TextStyle(fontSize: 12.5, color: c.text2), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  child: Text(m.quoteHidden ? '↩ $kBlockedQuotePlaceholder' : '↩ ${m.parentAuthor}: ${m.parentPreview}', style: TextStyle(fontSize: 12.5, color: c.text2), maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
               if (m.isDeleted)
                 Text('This message was deleted', style: TextStyle(fontStyle: FontStyle.italic, color: c.text2, fontSize: 14.5))

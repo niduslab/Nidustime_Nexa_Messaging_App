@@ -258,6 +258,8 @@ class ChatMessage {
     this.parentId,
     this.parentPreview,
     this.parentAuthor,
+    this.parentAuthorId,
+    this.quoteHidden = false,
     this.isEdited = false,
     this.isDeleted = false,
     this.isPinned = false,
@@ -286,6 +288,11 @@ class ChatMessage {
   final int? parentId;
   final String? parentPreview;
   final String? parentAuthor;
+  final int? parentAuthorId;
+
+  /// The quoted message is from someone blocked on this device: screens show a
+  /// placeholder, the stored text stays as the server sent it.
+  final bool quoteHidden;
   bool isEdited;
   bool isDeleted;
   bool isPinned;
@@ -315,6 +322,37 @@ class ChatMessage {
   /// retry does not create the message twice.
   ChatMessage? posted;
 
+  /// Same message with its quote hidden (the original is left untouched).
+  ChatMessage withQuoteHidden() => ChatMessage(
+        id: id,
+        conv: conv,
+        user: user,
+        content: content,
+        type: type,
+        createdAt: createdAt,
+        clientId: clientId,
+        parentId: parentId,
+        parentPreview: parentPreview,
+        parentAuthor: parentAuthor,
+        parentAuthorId: parentAuthorId,
+        quoteHidden: true,
+        isEdited: isEdited,
+        isDeleted: isDeleted,
+        isPinned: isPinned,
+        isForwarded: isForwarded,
+        isStarred: isStarred,
+        attachments: attachments,
+        reactions: reactions,
+        repliesCount: repliesCount,
+        deliveryStatus: deliveryStatus,
+        sendState: sendState,
+        updatedAt: updatedAt,
+        poll: poll,
+        noticeCode: noticeCode,
+        expiresAt: expiresAt,
+        uploads: uploads,
+      )..posted = posted;
+
   bool get uploading => uploads.any((u) => u.result == null);
 
   bool get isBot => user.isBot || type == 'bot';
@@ -323,6 +361,8 @@ class ChatMessage {
   /// The server prefixes forwarded text with "📨 Forwarded from X:"; the bubble
   /// already shows a Forwarded label, so drop the duplicate line.
   static String _stripForwardPrefix(String s) => s.replaceFirst(RegExp(r'^📨 Forwarded from [^\n]*:\n\n?'), '');
+
+  static int? _idOrNull(dynamic v) => v == null ? null : asInt(v);
 
   factory ChatMessage.fromJson(Map<String, dynamic> j, ConvRef conv) {
     final parent = asMap(j['parent_message'] ?? j['parentMessage']);
@@ -340,6 +380,7 @@ class ChatMessage {
       parentId: j['parent_message_id'] == null ? null : asInt(j['parent_message_id']),
       parentPreview: parent.isEmpty ? null : (parent['is_deleted'] == true ? 'Deleted message' : asStr(parent['content'])),
       parentAuthor: parent.isEmpty ? null : asStr(asMap(parent['user'])['name']),
+      parentAuthorId: parent.isEmpty ? null : _idOrNull(asMap(parent['user'])['id'] ?? parent['user_id']),
       isEdited: j['is_edited'] == true,
       isDeleted: j['is_deleted'] == true,
       isPinned: j['is_pinned'] == true,
@@ -365,7 +406,7 @@ class ChatMessage {
         'updated_at': updatedAt?.toUtc().toIso8601String(),
         'client_message_id': clientId,
         'parent_message_id': parentId,
-        if (parentPreview != null) 'parent_message': {'content': parentPreview, 'user': {'name': parentAuthor}},
+        if (parentPreview != null) 'parent_message': {'content': parentPreview, 'user_id': parentAuthorId, 'user': {'id': parentAuthorId, 'name': parentAuthor}},
         'is_edited': isEdited,
         'is_deleted': isDeleted,
         'is_pinned': isPinned,

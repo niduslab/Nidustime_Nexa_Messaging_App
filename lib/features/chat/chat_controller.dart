@@ -9,6 +9,9 @@ import '../../core/api/json.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/cache/cache_store.dart';
 import '../../core/realtime/reverb_client.dart';
+import '../../core/safety/ai_consent.dart';
+import '../../core/safety/blocked_users.dart';
+import '../inbox/inbox_controller.dart' show inboxProvider;
 import 'models.dart';
 
 /// Header data for a conversation.
@@ -132,11 +135,41 @@ class ChatController extends StateNotifier<ChatState> {
   ChatController(this.ref, this.conv, {this.threadOf}) : super(const ChatState()) {
     final s = ref.read(sessionProvider);
     _cache = CacheStore('${s.tenant}:${s.userId}');
-    _init();
+    // Blocking hides what is already loaded; unblocking brings it back from the server.
+    ref.listen<BlockedState>(blockedProvider, (prev, next) {
+      if (!mounted) return;
+      if (prev != null && prev.users.keys.any((id) => !next.users.containsKey(id))) {
+        _loadLatest();
+      } else {
+        state = state.copyWith();
+      }
+    });
+    // Awaited by the send layer: must never throw.
+    _initDone = _init().catchError((Object _) {});
   }
 
   final Ref ref;
   final ConvRef conv;
+  late final Future<void> _initDone;
+
+  /// Nothing written by a blocked person is ever kept in the state the
+  /// screens read: thread, replies, quotes, pins and the typing indicator.
+  @override
+  set state(ChatState value) {
+    final blocked = ref.read(blockedProvider).ids;
+    if (blocked.isEmpty) {
+      super.state = value;
+      return;
+    }
+    final messages = hideBlockedMessages(value.messages, blocked);
+    final pinned = hideBlockedMessages(value.pinned, blocked);
+    final typing = value.typing.keys.any(blocked.contains)
+        ? Map<int, String>.fromEntries(value.typing.entries.where((e) => !blocked.contains(e.key)))
+        : value.typing;
+    super.state = identical(messages, value.messages) && identical(pinned, value.pinned) && identical(typing, value.typing)
+        ? value
+        : value.copyWith(messages: messages, pinned: pinned, typing: typing);
+  }
 
   /// Root message id when this controller shows a channel thread.
   final int? threadOf;
@@ -210,6 +243,8 @@ class ChatController extends StateNotifier<ChatState> {
 
   /// Confirms or cancels a draft; returns the server's message.
   Future<String> decideDraft(NexaDraft d, {required bool confirm}) async {
+    // Confirming runs the assistant's prepared action; only with consent.
+    if (confirm && !await ref.read(aiConsentProvider.notifier).isAllowed()) return 'Allow the Timo assistant in Me to continue';
     try {
       final res = asMap(await _api.post('ai/actions/${d.id}/${confirm ? 'confirm' : 'cancel'}'));
       state = state.copyWith(drafts: state.drafts.where((x) => x.id != d.id).toList());
@@ -428,7 +463,7 @@ class ChatController extends StateNotifier<ChatState> {
         final u = asMap(d['user']);
         final id = u.isNotEmpty ? asInt(u['id']) : asInt(d['user_id']);
         final name = u.isNotEmpty ? asStr(u['name']) : asStr(d['user_name']);
-        if (id != _session.userId) _setTyping(id, name);
+        if (id != _session.userId && !ref.read(blockedProvider).has(id)) _setTyping(id, name);
       case 'dm.read':
         final at = DateTime.tryParse(asStr(d['read_at']))?.toLocal() ?? DateTime.now();
         if (asInt(d['user_id']) != _session.userId) _applyTicks(readAt: at);
@@ -566,7 +601,8 @@ class ChatController extends StateNotifier<ChatState> {
   /// a request that did reach the server is not duplicated.
   Future<void> send(String text, {ChatMessage? replyTo}) async {
     final body = text.trim();
-    if (body.isEmpty) return;
+    if (body.isEmpty || await _cannotSendHere()) return;
+    if (!await _mayReachAssistant(body, replyTo)) return;
     final me = _session;
     final local = ChatMessage(
       id: -(++_localSeq),
@@ -586,6 +622,7 @@ class ChatController extends StateNotifier<ChatState> {
   }
 
   Future<void> retry(ChatMessage m) async {
+    if (await _cannotSendHere() || !await _mayReachAssistant(m.content, null)) return;
     m.sendState = SendState.sending;
     state = state.copyWith(messages: [...state.messages]);
     await _deliver(m);
@@ -595,7 +632,8 @@ class ChatController extends StateNotifier<ChatState> {
   /// created first (the server needs one to attach to), then each file goes
   /// up with progress shown on the local bubble.
   Future<void> sendMedia(List<PickedMedia> files, {String caption = '', ChatMessage? replyTo}) async {
-    if (files.isEmpty) return;
+    if (files.isEmpty || await _cannotSendHere()) return;
+    if (!await _mayReachAssistant(caption, replyTo)) return;
     final me = _session;
     final text = caption.trim();
     final local = ChatMessage(
@@ -614,6 +652,54 @@ class ChatController extends StateNotifier<ChatState> {
     );
     state = state.copyWith(messages: [...state.messages, local]);
     await _deliver(local);
+  }
+
+  /// What kind of DM this is: the loaded header, else the inbox row.
+  ({bool isNexa, bool group, int? other})? _dmKind() {
+    final i = state.info;
+    if (i != null) return (isNexa: i.isNexa, group: i.isGroup, other: i.otherUserId);
+    final row = ref.read(inboxProvider).items.where((x) => x.ref == conv).firstOrNull;
+    return row == null ? null : (isNexa: row.isNexa, group: row.isGroup, other: row.otherUserId);
+  }
+
+  /// True once the kind of this chat is known (retries the header once).
+  /// Channels need no header for the checks below.
+  Future<bool> _knowsChat() async {
+    if (!_isDm || _dmKind() != null) return true;
+    await _initDone;
+    if (_dmKind() == null) await _loadInfo();
+    return _dmKind() != null;
+  }
+
+  /// Nothing may be sent into a 1:1 chat with someone I blocked. When the
+  /// chat cannot be identified, nothing is sent either.
+  Future<bool> _cannotSendHere() async {
+    try {
+      await ref.read(blockedProvider.notifier).ready;
+    } catch (_) {}
+    if (!_isDm) return false;
+    if (!await _knowsChat()) return true;
+    final k = _dmKind()!;
+    return !k.group && ref.read(blockedProvider).has(k.other);
+  }
+
+  /// Whether [text] (or a reply to a Timo message) goes to the Timo assistant: its own
+  /// chat, or an @nexa / @timo mention. Null when the chat cannot be
+  /// identified (header did not load): the caller must send nothing.
+  Future<bool?> targetsAssistant(String text, {ChatMessage? replyTo}) async {
+    if (mentionsAssistant(text) || replyTo?.isBot == true) return true;
+    if (!_isDm) return false;
+    if (!await _knowsChat()) return null;
+    return _dmKind()!.isNexa;
+  }
+
+  /// Lowest send layer: every path into the assistant passes here, so
+  /// without consent no request is made, whatever the screen did.
+  Future<bool> _mayReachAssistant(String text, ChatMessage? replyTo) async {
+    final t = await targetsAssistant(text, replyTo: replyTo);
+    if (t == null) return false;
+    if (!t) return true;
+    return ref.read(aiConsentProvider.notifier).isAllowed();
   }
 
   String get _attachBase => _isDm ? 'chat/direct/messages' : 'chat/messages';

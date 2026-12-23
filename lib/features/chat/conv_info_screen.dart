@@ -6,6 +6,9 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/json.dart';
 import '../../core/auth/auth_state.dart';
+import '../../core/safety/block_actions.dart';
+import '../../core/safety/blocked_users.dart';
+import '../../core/safety/report.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/ui/kit.dart';
 import '../inbox/inbox_controller.dart';
@@ -354,8 +357,14 @@ class _ConvInfoScreenState extends ConsumerState<ConvInfoScreen> {
                     onTap: () => Navigator.pop(ctx, 'restrict'),
                   ),
           ],
-          if (!canRole && !canTransfer && !canRemove && !canModerate)
-            Padding(padding: const EdgeInsets.all(16), child: Text('No actions available', style: TextStyle(color: context.c.text2))),
+          if (!m.user.isBot) ...[
+            ListTile(leading: Icon(Icons.flag_outlined, color: context.c.danger), title: Text('Report user', style: TextStyle(color: context.c.danger)), onTap: () => Navigator.pop(ctx, 'report')),
+            ListTile(
+              leading: Icon(Icons.block_rounded, color: context.c.danger),
+              title: Text(ref.read(blockedProvider).has(m.user.id) ? 'Unblock user' : 'Block user', style: TextStyle(color: context.c.danger)),
+              onTap: () => Navigator.pop(ctx, 'block'),
+            ),
+          ],
           const SizedBox(height: 6),
         ]),
       ),
@@ -384,6 +393,14 @@ class _ConvInfoScreenState extends ConsumerState<ConvInfoScreen> {
         );
       case 'unmute' || 'unrestrict':
         await _run(() => _api.post('$_base/moderation/$choice', body: {'user_id': uid}), done: 'Done');
+      case 'report':
+        await showReportFlow(context, ref, reported: m.user, conv: widget.conv);
+      case 'block':
+        if (ref.read(blockedProvider).has(uid)) {
+          await confirmUnblock(context, ref, uid, m.user.name);
+        } else {
+          await confirmBlock(context, ref, m.user);
+        }
       case 'remove':
         if (await _confirm('Remove ${m.user.name}?', 'They will no longer see new messages in this $where.', 'Remove', danger: true)) {
           await _run(() => _api.delete(path), done: 'Removed');
@@ -418,6 +435,22 @@ class _ConvInfoScreenState extends ConsumerState<ConvInfoScreen> {
 
   static const _timers = <int?, String>{null: 'Off', 86400: '24 hours', 604800: '7 days', 7776000: '90 days'};
   static const _notifyLabels = {'all': 'All messages', 'mentions': 'Only @mentions', 'none': 'Nothing'};
+
+  Widget _safetyTiles(ChatUser u, AppColors c) {
+    final blocked = ref.watch(blockedProvider).has(u.id);
+    return Column(children: [
+      ListTile(
+        leading: Icon(Icons.flag_outlined, color: c.danger),
+        title: Text('Report user', style: TextStyle(color: c.danger)),
+        onTap: () => showReportFlow(context, ref, reported: u, conv: widget.conv),
+      ),
+      ListTile(
+        leading: Icon(Icons.block_rounded, color: c.danger),
+        title: Text(blocked ? 'Unblock user' : 'Block user', style: TextStyle(color: c.danger)),
+        onTap: () => blocked ? confirmUnblock(context, ref, u.id, u.name) : confirmBlock(context, ref, u),
+      ),
+    ]);
+  }
 
   Widget _settingsTiles(_Details d, AppColors c) => Column(children: [
         ListTile(
@@ -605,6 +638,7 @@ class _ConvInfoScreenState extends ConsumerState<ConvInfoScreen> {
           ),
           Divider(color: c.divider, height: 24),
           _settingsTiles(d, c),
+          if (oneToOne && d.other != null && !d.other!.isBot) _safetyTiles(d.other!, c),
           Divider(color: c.divider, height: 24),
           if (!oneToOne) ...[
             Padding(
@@ -623,7 +657,7 @@ class _ConvInfoScreenState extends ConsumerState<ConvInfoScreen> {
                 trailing: _restricted[m.user.id]?.isNotEmpty == true
                     ? _RoleBadge(role: _restricted[m.user.id]!.contains('mute') ? 'muted' : 'restricted')
                     : (m.role == 'member' ? null : _RoleBadge(role: m.role)),
-                onTap: _canManage && m.user.id != _me ? () => _memberActions(m) : null,
+                onTap: m.user.id != _me && !m.user.isBot ? () => _memberActions(m) : null,
               ),
             if (!_showAll && d.members.length > 8)
               TextButton(onPressed: () => setState(() => _showAll = true), child: Text('Show all ${d.members.length}')),

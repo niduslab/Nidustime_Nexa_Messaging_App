@@ -5,10 +5,10 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/kit.dart';
 import '../models.dart';
 
-enum MessageAction { reply, copy, forward, pin, star, edit, info, messagePrivately, select, deleteForMe, deleteForEveryone }
+enum MessageAction { reply, copy, forward, pin, star, edit, info, messagePrivately, select, deleteForMe, deleteForEveryone, report, block }
 
 /// Long-press menu: quick reactions on top, actions below.
-Future<(MessageAction?, String?)> showMessageActions(BuildContext context, ChatMessage m, {required bool mine, bool canPin = false, bool canForward = true, bool canMessagePrivately = false, bool canSelect = true}) async {
+Future<(MessageAction?, String?)> showMessageActions(BuildContext context, ChatMessage m, {required bool mine, bool canPin = false, bool canForward = true, bool canMessagePrivately = false, bool canSelect = true, bool canReport = false}) async {
   HapticFeedback.mediumImpact();
   const quick = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
   final c = context.c;
@@ -78,6 +78,10 @@ Future<(MessageAction?, String?)> showMessageActions(BuildContext context, ChatM
           if (canSelect && !m.isLocal) action(Icons.check_circle_outline_rounded, 'Select', MessageAction.select),
           action(Icons.delete_outline_rounded, 'Delete for me', MessageAction.deleteForMe, color: c.danger),
           if (mine && !m.isBot) action(Icons.delete_forever_outlined, 'Delete for everyone', MessageAction.deleteForEveryone, color: c.danger),
+          if (canReport && !mine && !m.isBot && !m.isLocal) ...[
+            action(Icons.flag_outlined, 'Report', MessageAction.report, color: c.danger),
+            action(Icons.block_rounded, 'Block ${m.user.name.split(' ').first}', MessageAction.block, color: c.danger),
+          ],
           const SizedBox(height: 6),
         ])),
       );

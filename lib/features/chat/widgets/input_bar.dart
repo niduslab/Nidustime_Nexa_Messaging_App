@@ -37,13 +37,13 @@ class InputBar extends StatefulWidget {
     this.persona = 'employee',
   });
 
-  /// Timu chat only: shapes the "/" group headings (Team vs People).
+  /// Timo chat only: shapes the "/" group headings (Team vs People).
   final String persona;
 
-  /// Timu chat only: "/" commands for the typed query (null = no "/" menu).
+  /// Timo chat only: "/" commands for the typed query (null = no "/" menu).
   final List<SlashCommand> Function(String query)? commands;
 
-  /// Timu chat only: directory lookup for "@" (replaces the member list).
+  /// Timo chat only: directory lookup for "@" (replaces the member list).
   final Future<List<AssistantPerson>> Function(String query)? searchPeople;
 
   /// People offered after typing "@".
@@ -108,6 +108,10 @@ class InputBarState extends State<InputBar> with SingleTickerProviderStateMixin 
     if (widget.replyTo != null && widget.replyTo != oldWidget.replyTo) focus.requestFocus();
   }
 
+  /// Puts text back after a refused send: replaces an empty composer, else
+  /// goes after what was typed meanwhile.
+  void restoreText(String v) => setText(_text.text.trim().isEmpty ? v : '${_text.text.trimRight()} $v');
+
   /// Pre-fill (e.g. a question passed to Nexa from search).
   void setText(String v) {
     _text.text = v;
@@ -134,7 +138,7 @@ class InputBarState extends State<InputBar> with SingleTickerProviderStateMixin 
   static final _mentionAt = RegExp(r'(^|\s)@([^\s@]{0,30})$');
   List<ChatUser> _suggestions = const [];
 
-  // Timu chat: "/" commands and the directory-backed "@" picker.
+  // Timo chat: "/" commands and the directory-backed "@" picker.
   static final _slashAt = RegExp(r'(^|\s)/([\w-]*)$');
   static final _aiMentionAt = RegExp(r'(^|\s)@([^\s@/]*(?: [^\s@/]*)?)$');
   List<SlashCommand> _cmds = const [];

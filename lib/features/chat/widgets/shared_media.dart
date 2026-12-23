@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/json.dart';
 import '../../../core/auth/auth_state.dart';
+import '../../../core/safety/blocked_users.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/ui/kit.dart';
 import '../models.dart';
@@ -47,9 +48,10 @@ class _SharedMediaScreenState extends ConsumerState<SharedMediaScreen> {
       final rows = asList(res['data']).map(asMap).toList();
       // Oldest first from the server; show newest first.
       final ids = rows.map((r) => asInt(r['id'])).where((id) => id > 0).toList();
+      final blocked = ref.read(blockedProvider);
       final found = <Attachment>[
         for (final r in rows.reversed)
-          if (r['is_deleted'] != true) ...asList(r['attachments']).map((a) => Attachment.fromJson(asMap(a))).where((a) => a.url.isNotEmpty),
+          if (r['is_deleted'] != true && !blocked.has(asInt(asMap(r['user'])['id'] ?? r['user_id']))) ...asList(r['attachments']).map((a) => Attachment.fromJson(asMap(a))).where((a) => a.url.isNotEmpty),
       ];
       setState(() {
         _items.addAll(found);

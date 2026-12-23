@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../chat/models.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/notify/in_app_notice.dart';
+import '../../core/safety/ai_consent.dart';
+import '../../core/safety/blocked_users.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/ui/kit.dart';
@@ -125,6 +127,27 @@ class _MeScreenState extends ConsumerState<MeScreen> {
           title: const Text('Archived chats'),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => context.push('/archived'),
+        ),
+        section('PRIVACY & SAFETY'),
+        ListTile(
+          leading: Icon(Icons.block_rounded, color: c.text),
+          title: const Text('Blocked users'),
+          subtitle: Text(ref.watch(blockedProvider).users.isEmpty ? 'No one blocked' : '${ref.watch(blockedProvider).users.length} blocked'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => context.push('/blocked'),
+        ),
+        SwitchListTile(
+          secondary: Icon(Icons.auto_awesome_outlined, color: c.text),
+          title: const Text('Timo assistant'),
+          subtitle: const Text('Share your messages to Timo with Groq, a third-party AI provider'),
+          value: ref.watch(aiConsentProvider).allowed,
+          onChanged: (v) async {
+            if (v) {
+              await ensureAiConsent(context, ref);
+            } else {
+              await ref.read(aiConsentProvider.notifier).set(false);
+            }
+          },
         ),
         const Divider(height: 32),
         ListTile(

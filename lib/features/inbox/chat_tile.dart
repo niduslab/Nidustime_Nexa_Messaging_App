@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/auth/auth_state.dart';
+import '../../core/safety/blocked_users.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/ui/kit.dart';
 import '../chat/models.dart';
@@ -18,7 +19,12 @@ class ChatTile extends ConsumerWidget {
     final c = context.c;
     final session = ref.watch(sessionProvider);
     final online = item.otherUserId != null && ref.watch(presenceProvider).contains(item.otherUserId);
-    final unread = item.unread > 0 || item.markedUnread;
+    final blocked = ref.watch(blockedProvider);
+    final last = item.lastMessage;
+    // A blocked person's text never shows in the list, and their DM stays quiet.
+    final hidden = last != null && !last.isBot && blocked.has(last.user.id);
+    final peerBlocked = !item.isGroup && !item.isNexa && item.ref.kind == ConvKind.dm && blocked.has(item.otherUserId);
+    final unread = !peerBlocked && (item.unread > 0 || item.markedUnread);
     final isChannel = item.ref.kind == ConvKind.channel;
 
     final avatar = item.isNexa
@@ -68,12 +74,13 @@ class ChatTile extends ConsumerWidget {
               ]),
               const SizedBox(height: 4),
               Row(children: [
-                Expanded(child: _Preview(item: item, myId: session.userId, unread: unread)),
+                Expanded(child: _Preview(item: item, myId: session.userId, unread: unread, hidden: hidden)),
                 if (item.pinned) ...[
                   const SizedBox(width: 6),
                   Icon(Icons.push_pin_rounded, size: 15, color: c.text3),
                 ],
-                if (item.unread > 0) ...[
+                if (!peerBlocked && item.unread > 0) ...[
+
                   const SizedBox(width: 6),
                   CountBadge(item.unread, muted: item.muted),
                 ] else if (item.markedUnread) ...[
@@ -90,7 +97,8 @@ class ChatTile extends ConsumerWidget {
 }
 
 class _Preview extends StatelessWidget {
-  const _Preview({required this.item, required this.myId, required this.unread});
+  const _Preview({required this.item, required this.myId, required this.unread, this.hidden = false});
+  final bool hidden;
   final InboxItem item;
   final int myId;
   final bool unread;
@@ -101,6 +109,7 @@ class _Preview extends StatelessWidget {
     final m = item.lastMessage;
     final style = TextStyle(fontSize: 14, color: unread ? c.text : c.text2, fontWeight: unread ? FontWeight.w500 : FontWeight.w400);
 
+    if (hidden) return Text(kBlockedQuotePlaceholder, style: style.copyWith(fontStyle: FontStyle.italic), maxLines: 1, overflow: TextOverflow.ellipsis);
     if (m == null) {
       return Text(item.isNexa ? 'Ask me about leave, attendance, policies…' : 'No messages yet', style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
     }

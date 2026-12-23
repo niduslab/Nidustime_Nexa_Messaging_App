@@ -51,7 +51,7 @@ void main() {
         },
       }, 1)!;
       expect(item.isNexa, isTrue);
-      expect(item.title, 'Nexa');
+      expect(item.title, 'Timo');
       expect(item.unread, 2);
       expect(item.muted, isTrue);
       expect(item.pinned, isTrue);

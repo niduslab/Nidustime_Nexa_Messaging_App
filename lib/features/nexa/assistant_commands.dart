@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// "/" commands for the Timu composer. Port of the web `assistantCommands.js`:
+/// "/" commands for the Timo composer. Port of the web `assistantCommands.js`:
 /// each command is a ready-made question, so the backend stays the single place
 /// that decides what a person may do. `needs` lists the backend tools that make
 /// a command meaningful; it is shown only when `ai/capabilities` includes one of

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api/json.dart';
 import '../../core/auth/auth_state.dart';
+import '../../core/safety/blocked_users.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/ui/kit.dart';
 import '../chat/models.dart';
@@ -85,7 +86,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 return _Hit(ChatMessage.fromJson(m, ref), titles[ref.key] ?? 'Chat');
               }).toList()),
       ];
-      final hits = (await Future.wait(calls)).expand((h) => h).toList()
+      final blocked = ref.read(blockedProvider);
+      final hits = (await Future.wait(calls)).expand((h) => h).where((h) => h.message.isBot || !blocked.has(h.message.user.id)).toList()
         ..sort((a, b) => b.message.createdAt.compareTo(a.message.createdAt));
       if (!mounted || _q.text.trim() != q) return;
       setState(() {

@@ -4,6 +4,9 @@ import 'dart:ui';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../safety/blocked_users.dart' show kBlockedNamesPrefKey;
 
 /// Android notification channels. `chat_messages` must match the channel id
 /// the backend sends (FCM_ANDROID_CHANNEL_ID); without it Android drops the
@@ -46,6 +49,18 @@ Future<void> cancelCallNotification(int callId) async {
   } catch (_) {}
 }
 
+/// True when a call push comes from someone blocked on this device. Push data
+/// carries the caller's name only (no id), so this is a best-effort match.
+Future<bool> _fromBlockedCaller(Map<String, dynamic> d) async {
+  final p = await SharedPreferences.getInstance();
+  await p.reload();
+  final names = p.getStringList(kBlockedNamesPrefKey) ?? const [];
+  if (names.isEmpty) return false;
+  final caller = '${d['caller_name'] ?? ''}'.trim().toLowerCase();
+  if (caller.isEmpty) return false;
+  return names.any((n) => n.trim().toLowerCase() == caller);
+}
+
 /// Runs in its own isolate while the app is closed / in the background.
 /// Chat pushes carry a `notification` block and the OS shows them itself.
 /// Call pushes are data-only, so ring here with a high-priority notification.
@@ -56,6 +71,11 @@ Future<void> nexaBackgroundHandler(RemoteMessage m) async {
   final d = m.data;
   final type = d['type'];
   if (type != 'call' && type != 'call_ended') return;
+  try {
+    if (await _fromBlockedCaller(d)) return;
+  } catch (_) {
+    // Cannot tell: better to ring than to miss a real call.
+  }
   await initNotificationChannels();
   final id = int.tryParse('${d['call_id'] ?? 0}') ?? 0;
   if (type == 'call_ended') {
